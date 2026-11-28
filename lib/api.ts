@@ -40,6 +40,26 @@ interface RawProduct {
   images?: RawImage[] | null;
   // Kelajak (API_CONTRACT_SETS_PROMOS.md): mahsulotdagi qisqa aksiya ko'rinishi
   promotion?: unknown;
+  /** O'lchamli aksiya ham (`options` — variant uuid'lari); `promotion` da u eski ilovalar uchun yashirilgan */
+  promotion_v2?: unknown;
+  option_groups?: { options?: { uuid?: string; name?: string }[] }[] | null;
+}
+
+/**
+ * Mahsulot aksiyasi: `promotion_v2` (bo'lmasa `promotion`). O'lchamli aksiyada belgi «2+1 · Katta» —
+ * QR menyuda o'lcham tanlanmaydi, sovg'ani server faqat shu o'lchamga qo'shadi.
+ */
+function productPromotion(p: RawProduct): Promotion | undefined {
+  const promo = normalizePromotion(p.promotion_v2) ?? normalizePromotion(p.promotion);
+  const raw = p.promotion_v2 as { options?: unknown } | null | undefined;
+  const allowed = Array.isArray(raw?.options) ? raw.options.map(String) : [];
+  if (!promo || allowed.length === 0) return promo;
+  const sizes = (p.option_groups ?? [])
+    .flatMap((g) => g.options ?? [])
+    .filter((o) => o.uuid && allowed.includes(o.uuid))
+    .map((o) => o.name)
+    .filter(Boolean);
+  return sizes.length ? { ...promo, label: `${promo.label} · ${sizes.join(", ")}` } : promo;
 }
 
 interface RawCategory {
@@ -365,7 +385,7 @@ function normalizeProduct(p: RawProduct): MenuProduct | null {
     image: images[0],
     images,
     stockStatus: stock && stock !== "Mavjud" ? stock : undefined,
-    promotion: normalizePromotion(p.promotion),
+    promotion: productPromotion(p),
   };
 }
 
