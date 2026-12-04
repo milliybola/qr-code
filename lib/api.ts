@@ -141,6 +141,7 @@ interface RawSet {
   old_price?: Num;
   items?: { product?: string; name?: string; image?: string | null; quantity?: Num }[] | null;
   option_groups?: RawOptionGroup[] | null;
+  max_per_order?: Num;
   is_active?: boolean;
   start_date?: string | null;
   end_date?: string | null;
@@ -212,6 +213,8 @@ export interface MenuSet {
   oldPrice?: number;
   items: MenuSetItem[];
   optionGroups: MenuOptionGroup[];
+  /** Bitta buyurtmada ko'pi bilan nechta (aksiya seti: 1); yo'q — cheklovsiz */
+  maxPerOrder?: number;
 }
 
 export interface PromoBanner {
@@ -530,6 +533,7 @@ function normalizeSets(raw: RawSet[]): MenuSet[] {
           }))
           .filter((i) => i.name),
         optionGroups: normalizeOptionGroups(s.option_groups),
+        maxPerOrder: (toNumber(s.max_per_order) ?? 0) > 0 ? toNumber(s.max_per_order) : undefined,
       };
     })
     .filter((s): s is MenuSet => !!s);

@@ -14,6 +14,8 @@ export interface CartLine {
   image?: string;
   /** Tanlangan variantlar (o'lcham, kombo pitsalari); `price` ularni ham o'z ichiga oladi */
   options?: PickedOption[];
+  /** Aksiya seti: bitta buyurtmada jami ko'pi bilan nechta (barcha variantli qatorlari) */
+  maxPerOrder?: number;
   /** Qator kaliti: mahsulot + variantlar (eski saqlangan savatda yo'q — `uuid`) */
   key: string;
   /** TO'LANADIGAN son */
@@ -24,13 +26,18 @@ export type CartItem = Omit<CartLine, "qty" | "key">;
 
 const MAX_QTY = 50;
 
+/** Shu qatorga yana nechta sig'adi (aksiya seti): boshqa variantli qatorlari ayiriladi; cheklov yo'q — MAX_QTY */
+export const roomFor = (lines: CartLine[], uuid: string, key: string, limit?: number) =>
+  limit ? Math.max(0, limit - lines.filter((l) => l.uuid === uuid && l.key !== key).reduce((s, l) => s + l.qty, 0)) : MAX_QTY;
+
 interface CartApi {
   /** Savat faqat haqiqiy (tekshirilgan) stol rejimida ishlaydi */
   enabled: boolean;
   lines: CartLine[];
   count: number;
   estimate: number;
-  add: (item: CartItem, qty?: number) => void;
+  /** Aksiya seti chegarasidan oshsa — qo'shmaydi va false qaytaradi */
+  add: (item: CartItem, qty?: number) => boolean;
   /** Qator kaliti bo'yicha (`CartLine.key`) */
   setQty: (key: string, qty: number) => void;
   clear: () => void;
@@ -61,7 +68,7 @@ const CartContext = createContext<CartApi>({
   lines: [],
   count: 0,
   estimate: 0,
-  add: () => {},
+  add: () => false,
   setQty: () => {},
   clear: () => {},
   qtyOf: () => 0,
@@ -132,18 +139,26 @@ export default function CartProvider({ children }: { children: React.ReactNode }
     if (tableUuid && loadedFor.current === tableUuid) write(sessionStorage, cartKey(tableUuid), lines);
   }, [lines, tableUuid]);
 
+  const linesRef = useRef(lines);
+  linesRef.current = lines;
   const add = useCallback((item: CartItem, qty = 1) => {
     const key = lineKey(item.uuid, item.options);
+    const cur = linesRef.current.find((l) => l.key === key)?.qty ?? 0;
+    const room = Math.min(MAX_QTY, roomFor(linesRef.current, item.uuid, key, item.maxPerOrder));
+    if (item.maxPerOrder && cur + qty > room) return false;
     setLines((prev) => {
       const i = prev.findIndex((l) => l.key === key);
-      if (i === -1) return [...prev, { ...item, key, qty: Math.min(qty, MAX_QTY) }];
-      return prev.map((l, idx) => (idx === i ? { ...l, price: item.price, qty: Math.min(l.qty + qty, MAX_QTY) } : l));
+      if (i === -1) return [...prev, { ...item, key, qty: Math.min(qty, room) }];
+      return prev.map((l, idx) => (idx === i ? { ...l, price: item.price, qty: Math.min(l.qty + qty, room) } : l));
     });
+    return true;
   }, []);
 
   const setQty = useCallback((key: string, qty: number) => {
     setLines((prev) =>
-      qty <= 0 ? prev.filter((l) => l.key !== key) : prev.map((l) => (l.key === key ? { ...l, qty: Math.min(qty, MAX_QTY) } : l)),
+      qty <= 0
+        ? prev.filter((l) => l.key !== key)
+        : prev.map((l) => (l.key === key ? { ...l, qty: Math.min(qty, roomFor(prev, l.uuid, l.key, l.maxPerOrder), MAX_QTY) } : l)),
     );
   }, []);
 

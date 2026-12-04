@@ -61,11 +61,13 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
   const [qty, setQty] = useState(1);
   const [picks, setPicks] = useState<Picks>({});
   const [warn, setWarn] = useState<string | undefined>();
+  const [limitMsg, setLimitMsg] = useState<string | null>(null);
 
   useEffect(() => {
     setImgIdx(0);
     setQty(1);
     setWarn(undefined);
+    setLimitMsg(null);
     setPicks(item ? defaultPicks(item.kind === "set" ? item.set.optionGroups : item.product.optionGroups) : {});
     if (!item) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -89,6 +91,7 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
   const options = pickedOptions(groups, picks);
   const unitPrice = price + options.reduce((s, o) => s + o.priceDelta, 0);
   const missing = missingGroup(groups, picks);
+  const maxPerOrder = isSet ? item.set.maxPerOrder : undefined;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={name}>
@@ -185,7 +188,7 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
 
             {canOrder ? (
               <div className="mt-5 flex items-center gap-3">
-                <Stepper qty={qty} onChange={(n) => setQty(Math.max(1, Math.min(50, n)))} />
+                <Stepper qty={qty} onChange={(n) => setQty(Math.max(1, Math.min(maxPerOrder ?? 50, n)))} />
                 <button
                   type="button"
                   onClick={() => {
@@ -193,7 +196,10 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
                       setWarn(missing.uuid);
                       return;
                     }
-                    cart.add({ uuid: uuid!, name, price: unitPrice, image: images[0], options }, qty);
+                    if (!cart.add({ uuid: uuid!, name, price: unitPrice, image: images[0], options, maxPerOrder }, qty)) {
+                      setLimitMsg(`Bu setni bitta buyurtmada ko'pi bilan ${maxPerOrder} ta olish mumkin`);
+                      return;
+                    }
                     onClose();
                   }}
                   className="flex-1 rounded-full bg-green px-4 py-3.5 text-[15.5px] font-black text-white active:scale-[0.99]"
@@ -201,7 +207,13 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
                   {missing ? `«${missing.name}» tanlang` : `Savatga · ${formatPrice(unitPrice * qty)}`}
                 </button>
               </div>
-            ) : cart.enabled ? (
+            ) : null}
+            {canOrder && limitMsg && (
+              <p className="mt-2 rounded-tile bg-gold-soft px-3 py-2.5 text-[13.5px] font-bold text-ink" role="alert">
+                {limitMsg}
+              </p>
+            )}
+            {canOrder ? null : cart.enabled ? (
               <p className="mt-5 rounded-tile border border-line bg-chip/60 p-3.5 text-[13.5px] font-semibold text-ink-2">
                 {unavailable ? "Bu mahsulot hozir mavjud emas." : "Bu mahsulotni ofitsiant orqali buyurtma qiling."}
               </p>
