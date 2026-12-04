@@ -25,6 +25,8 @@ export interface CartItemInput {
   product_uuid: string;
   /** TO'LANADIGAN son — 1+1 / 2+1 sovg'ani server qo'shadi */
   quantity: number;
+  /** Tanlangan variant uuid'lari (o'lcham, kombo pitsalari) */
+  options?: string[];
 }
 
 export interface QuoteLine {
@@ -34,6 +36,7 @@ export interface QuoteLine {
   paid_quantity: number;
   free_quantity: number;
   unit_price: number;
+  options?: { uuid: string; name: string }[];
   promotion_label: string;
   line_total: number;
 }

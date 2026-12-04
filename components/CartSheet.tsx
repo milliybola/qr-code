@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { formatPrice, formatSum } from "@/lib/format";
-import { placeOrder, quoteCart, TableApiError, type Quote } from "@/lib/tableApi";
+import { placeOrder, quoteCart, TableApiError, type CartItemInput, type Quote } from "@/lib/tableApi";
+import { lineKey } from "@/lib/options";
+import type { CartLine } from "./CartProvider";
 import { useCart } from "./CartProvider";
 import { useTable } from "./TableProvider";
 import { useScrollLock } from "./ProductSheet";
@@ -10,6 +12,12 @@ import SafeImage from "./SafeImage";
 import { IconClose, IconMinus, IconPlus } from "./Icons";
 
 const GUEST_KEY = "qr-guest-name";
+
+const toInput = (l: CartLine): CartItemInput => ({
+  product_uuid: l.uuid,
+  quantity: l.qty,
+  ...(l.options?.length ? { options: l.options.map((o) => o.uuid) } : {}),
+});
 
 export function Stepper({ qty, onChange, size = "md" }: { qty: number; onChange: (q: number) => void; size?: "sm" | "md" }) {
   const dim = size === "sm" ? "h-8 w-8" : "h-10 w-10";
@@ -51,7 +59,7 @@ export default function CartSheet() {
   }, []);
 
   const ref = table.status === "ok" ? { tableUuid: table.tableUuid, token: table.token } : null;
-  const itemsKey = lines.map((l) => `${l.uuid}:${l.qty}`).join(",");
+  const itemsKey = lines.map((l) => `${l.key}:${l.qty}`).join(",");
 
   // Savat o'zgarsa — narxni serverdan qayta hisoblaymiz (kechiktirib, so'rovlar to'planmasin)
   useEffect(() => {
@@ -63,7 +71,7 @@ export default function CartSheet() {
     setQuoting(true);
     setQuoteError(null);
     const t = setTimeout(() => {
-      quoteCart(ref, lines.map((l) => ({ product_uuid: l.uuid, quantity: l.qty })))
+      quoteCart(ref, lines.map(toInput))
         .then((q) => {
           if (id === reqId.current) setQuote(q);
         })
@@ -89,7 +97,7 @@ export default function CartSheet() {
 
   if (!cartOpen || !ref) return null;
 
-  const priced = new Map(quote?.items.map((q) => [q.product_uuid, q]));
+  const priced = new Map(quote?.items.map((q) => [lineKey(q.product_uuid, q.options), q]));
 
   const submit = async () => {
     setSubmitting(true);
@@ -102,7 +110,7 @@ export default function CartSheet() {
         /* ignore */
       }
       const order = await placeOrder(ref, {
-        items: lines.map((l) => ({ product_uuid: l.uuid, quantity: l.qty })),
+        items: lines.map(toInput),
         comment: comment.trim() || undefined,
         guest_name: name || undefined,
       });
@@ -140,14 +148,15 @@ export default function CartSheet() {
           ) : (
             <ul className="divide-y divide-line">
               {lines.map((l) => {
-                const q = priced.get(l.uuid);
+                const q = priced.get(l.key);
                 return (
-                  <li key={l.uuid} className="flex items-center gap-3 py-3">
+                  <li key={l.key} className="flex items-center gap-3 py-3">
                     <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-2xl bg-chip">
                       <SafeImage src={l.image} alt="" sizes="56px" iconSize={20} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="line-clamp-2 text-[14.5px] font-bold leading-snug text-ink">{l.name}</p>
+                      {!!l.options?.length && <p className="line-clamp-2 text-[12.5px] text-muted">{l.options.map((o) => o.name).join(", ")}</p>}
                       <p className="text-[13px] text-muted">
                         {formatPrice(q?.unit_price ?? l.price)}
                         {q && q.free_quantity > 0 && (
@@ -157,7 +166,7 @@ export default function CartSheet() {
                         )}
                       </p>
                     </div>
-                    <Stepper qty={l.qty} onChange={(n) => setQty(l.uuid, n)} size="sm" />
+                    <Stepper qty={l.qty} onChange={(n) => setQty(l.key, n)} size="sm" />
                   </li>
                 );
               })}

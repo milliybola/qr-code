@@ -42,7 +42,24 @@ interface RawProduct {
   promotion?: unknown;
   /** O'lchamli aksiya ham (`options` — variant uuid'lari); `promotion` da u eski ilovalar uchun yashirilgan */
   promotion_v2?: unknown;
-  option_groups?: { options?: { uuid?: string; name?: string }[] }[] | null;
+  option_groups?: RawOptionGroup[] | null;
+}
+
+interface RawOptionGroup {
+  uuid?: string;
+  name?: string;
+  min_select?: Num;
+  max_select?: Num;
+  options?: {
+    uuid?: string;
+    name?: string;
+    price_delta?: Num;
+    is_available?: boolean;
+    /** Kombo: bog'langan menyu mahsuloti, rasmi, oldindan tanlanganmi */
+    product?: string | null;
+    image?: string | null;
+    is_default?: boolean;
+  }[];
 }
 
 /**
@@ -123,12 +140,35 @@ interface RawSet {
   price?: Num;
   old_price?: Num;
   items?: { product?: string; name?: string; image?: string | null; quantity?: Num }[] | null;
+  option_groups?: RawOptionGroup[] | null;
   is_active?: boolean;
   start_date?: string | null;
   end_date?: string | null;
 }
 
 // ─── UI turlari ─────────────────────────────────────────────────────────
+/** Mijoz tanlaydigan variant (o'lcham, sous, kombo ichidagi pitsa) */
+export interface MenuOption {
+  uuid: string;
+  name: string;
+  /** So'mda qo'shimcha narx (0 — narxga kiradi) */
+  priceDelta: number;
+  available: boolean;
+  /** Kombo: bog'langan menyu mahsuloti (bo'lsa — rasmli tanlov) */
+  product?: string;
+  image?: string;
+  isDefault: boolean;
+}
+
+/** Tanlov guruhi: minSelect >= 1 — majburiy; maxSelect — ko'pi bilan nechta */
+export interface MenuOptionGroup {
+  uuid: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  options: MenuOption[];
+}
+
 export interface MenuProduct {
   id: number;
   uuid?: string;
@@ -144,6 +184,7 @@ export interface MenuProduct {
   images: string[];
   stockStatus?: string;
   promotion?: Promotion;
+  optionGroups: MenuOptionGroup[];
 }
 
 export interface MenuCategory {
@@ -170,6 +211,7 @@ export interface MenuSet {
   price: number;
   oldPrice?: number;
   items: MenuSetItem[];
+  optionGroups: MenuOptionGroup[];
 }
 
 export interface PromoBanner {
@@ -343,6 +385,34 @@ export async function fetchPartner(uuid: string): Promise<Partner | null> {
 }
 
 // ─── Menyu ──────────────────────────────────────────────────────────────
+function normalizeOptionGroups(raw?: RawOptionGroup[] | null): MenuOptionGroup[] {
+  return (raw ?? [])
+    .map<MenuOptionGroup | null>((g) => {
+      if (!g?.uuid) return null;
+      const options = (g.options ?? [])
+        .filter((o) => o?.uuid && clean(o.name))
+        .map<MenuOption>((o) => ({
+          uuid: o.uuid!,
+          name: clean(o.name)!,
+          priceDelta: toNumber(o.price_delta) ?? 0,
+          available: o.is_available !== false,
+          product: o.product || undefined,
+          image: absUrl(o.image),
+          isDefault: !!o.is_default,
+        }));
+      if (!options.length) return null;
+      const minSelect = Math.max(0, Math.round(toNumber(g.min_select) ?? 0));
+      return {
+        uuid: g.uuid,
+        name: clean(g.name) ?? "Variant",
+        minSelect,
+        maxSelect: Math.max(1, minSelect, Math.round(toNumber(g.max_select) ?? 1)),
+        options,
+      };
+    })
+    .filter((g): g is MenuOptionGroup => !!g);
+}
+
 function normalizeProduct(p: RawProduct): MenuProduct | null {
   const name = clean(p.name);
   const base = toNumber(p.price);
@@ -386,6 +456,7 @@ function normalizeProduct(p: RawProduct): MenuProduct | null {
     images,
     stockStatus: stock && stock !== "Mavjud" ? stock : undefined,
     promotion: productPromotion(p),
+    optionGroups: normalizeOptionGroups(p.option_groups),
   };
 }
 
@@ -458,6 +529,7 @@ function normalizeSets(raw: RawSet[]): MenuSet[] {
             quantity: Math.max(1, Math.round(toNumber(i?.quantity) ?? 1)),
           }))
           .filter((i) => i.name),
+        optionGroups: normalizeOptionGroups(s.option_groups),
       };
     })
     .filter((s): s is MenuSet => !!s);

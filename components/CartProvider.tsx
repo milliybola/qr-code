@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTable } from "./TableProvider";
 import { listOrders, requestCall, TableApiError, type CallKind, type TableCall, type TableSession } from "@/lib/tableApi";
+import { lineKey, type PickedOption } from "@/lib/options";
 
 /** Savatdagi qator: mahsulot yoki set (backend ikkalasini ham `product_uuid` deb oladi). */
 export interface CartLine {
@@ -11,11 +12,15 @@ export interface CartLine {
   /** Ko'rsatish uchun taxminiy narx; yakuniy narxni server hisoblaydi (quote) */
   price: number;
   image?: string;
+  /** Tanlangan variantlar (o'lcham, kombo pitsalari); `price` ularni ham o'z ichiga oladi */
+  options?: PickedOption[];
+  /** Qator kaliti: mahsulot + variantlar (eski saqlangan savatda yo'q — `uuid`) */
+  key: string;
   /** TO'LANADIGAN son */
   qty: number;
 }
 
-export type CartItem = Omit<CartLine, "qty">;
+export type CartItem = Omit<CartLine, "qty" | "key">;
 
 const MAX_QTY = 50;
 
@@ -26,7 +31,8 @@ interface CartApi {
   count: number;
   estimate: number;
   add: (item: CartItem, qty?: number) => void;
-  setQty: (uuid: string, qty: number) => void;
+  /** Qator kaliti bo'yicha (`CartLine.key`) */
+  setQty: (key: string, qty: number) => void;
   clear: () => void;
   qtyOf: (uuid: string) => number;
   cartOpen: boolean;
@@ -117,7 +123,7 @@ export default function CartProvider({ children }: { children: React.ReactNode }
       setLines([]);
       return;
     }
-    setLines(read<CartLine[]>(sessionStorage, cartKey(tableUuid), []));
+    setLines(read<CartLine[]>(sessionStorage, cartKey(tableUuid), []).map((l) => ({ ...l, key: l.key ?? l.uuid })));
     setMine(new Set(read<string[]>(localStorage, mineKey(tableUuid), [])));
     loadedFor.current = tableUuid;
   }, [tableUuid]);
@@ -127,16 +133,17 @@ export default function CartProvider({ children }: { children: React.ReactNode }
   }, [lines, tableUuid]);
 
   const add = useCallback((item: CartItem, qty = 1) => {
+    const key = lineKey(item.uuid, item.options);
     setLines((prev) => {
-      const i = prev.findIndex((l) => l.uuid === item.uuid);
-      if (i === -1) return [...prev, { ...item, qty: Math.min(qty, MAX_QTY) }];
+      const i = prev.findIndex((l) => l.key === key);
+      if (i === -1) return [...prev, { ...item, key, qty: Math.min(qty, MAX_QTY) }];
       return prev.map((l, idx) => (idx === i ? { ...l, price: item.price, qty: Math.min(l.qty + qty, MAX_QTY) } : l));
     });
   }, []);
 
-  const setQty = useCallback((uuid: string, qty: number) => {
+  const setQty = useCallback((key: string, qty: number) => {
     setLines((prev) =>
-      qty <= 0 ? prev.filter((l) => l.uuid !== uuid) : prev.map((l) => (l.uuid === uuid ? { ...l, qty: Math.min(qty, MAX_QTY) } : l)),
+      qty <= 0 ? prev.filter((l) => l.key !== key) : prev.map((l) => (l.key === key ? { ...l, qty: Math.min(qty, MAX_QTY) } : l)),
     );
   }, []);
 
@@ -224,7 +231,8 @@ export default function CartProvider({ children }: { children: React.ReactNode }
       add,
       setQty,
       clear,
-      qtyOf: (uuid: string) => lines.find((l) => l.uuid === uuid)?.qty ?? 0,
+      // Mahsulotning barcha variantlari bo'yicha jami (kartadagi son)
+      qtyOf: (uuid: string) => lines.filter((l) => l.uuid === uuid).reduce((s, l) => s + l.qty, 0),
       cartOpen,
       setCartOpen,
       ordersOpen,

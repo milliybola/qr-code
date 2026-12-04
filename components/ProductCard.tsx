@@ -6,6 +6,7 @@ import SafeImage from "./SafeImage";
 import { useCart } from "./CartProvider";
 import { IconPlus } from "./Icons";
 import { isUnavailable } from "./ProductSheet";
+import { needsChoice } from "@/lib/options";
 
 export function PriceRow({ price, oldPrice, size = "md" }: { price: number; oldPrice?: number; size?: "md" | "lg" }) {
   const sale = oldPrice !== undefined && oldPrice > price;
@@ -48,6 +49,8 @@ export function Badges({ product }: { product: Pick<MenuProduct, "discountPercen
 export function ProductCard({ product, onOpen, eager }: { product: MenuProduct; onOpen: () => void; eager?: boolean }) {
   const cart = useCart();
   const canAdd = cart.enabled && !!product.uuid && !isUnavailable(product.stockStatus);
+  // O'lcham kabi majburiy tanlov bo'lsa «+» oynani ochadi — mijoz tanlamay qo'sha olmaydi
+  const mustChoose = needsChoice(product.optionGroups);
   const inCart = product.uuid ? cart.qtyOf(product.uuid) : 0;
   return (
     <div className="relative">
@@ -81,7 +84,9 @@ export function ProductCard({ product, onOpen, eager }: { product: MenuProduct; 
       <button
         type="button"
         aria-label={`${product.name} — savatga qo'shish`}
-        onClick={() => cart.add({ uuid: product.uuid!, name: product.name, price: product.price, image: product.image })}
+        onClick={() =>
+          mustChoose ? onOpen() : cart.add({ uuid: product.uuid!, name: product.name, price: product.price, image: product.image })
+        }
         className="absolute right-2 top-2 flex h-10 min-w-10 items-center justify-center gap-1 rounded-full bg-green px-2.5 text-[14px] font-black text-white shadow-float active:scale-95"
       >
         {inCart > 0 && <span className="tabular-nums">{inCart}</span>}

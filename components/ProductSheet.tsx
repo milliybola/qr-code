@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { MenuProduct, MenuSet } from "@/lib/api";
 import { formatPrice } from "@/lib/format";
+import { defaultPicks, missingGroup, pickedOptions, togglePick, type Picks } from "@/lib/options";
+import OptionGroups from "./OptionGroups";
 import { promoSplit } from "@/lib/promos";
 import SafeImage from "./SafeImage";
 import ApiGap from "./ApiGap";
@@ -57,10 +59,14 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
   useScrollLock(!!item);
   const cart = useCart();
   const [qty, setQty] = useState(1);
+  const [picks, setPicks] = useState<Picks>({});
+  const [warn, setWarn] = useState<string | undefined>();
 
   useEffect(() => {
     setImgIdx(0);
     setQty(1);
+    setWarn(undefined);
+    setPicks(item ? defaultPicks(item.kind === "set" ? item.set.optionGroups : item.product.optionGroups) : {});
     if (!item) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -79,6 +85,10 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
   const uuid = isSet ? item.set.uuid : item.product.uuid;
   const unavailable = !isSet && isUnavailable(item.product.stockStatus);
   const canOrder = cart.enabled && !!uuid && !unavailable;
+  const groups = isSet ? item.set.optionGroups : item.product.optionGroups;
+  const options = pickedOptions(groups, picks);
+  const unitPrice = price + options.reduce((s, o) => s + o.priceDelta, 0);
+  const missing = missingGroup(groups, picks);
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={name}>
@@ -151,6 +161,19 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
               </div>
             )}
 
+            {groups.length > 0 && (
+              <OptionGroups
+                groups={groups}
+                picks={picks}
+                basePrice={price}
+                warn={warn}
+                onToggle={(g, o) => {
+                  setWarn(undefined);
+                  setPicks((p) => togglePick(p, g, o));
+                }}
+              />
+            )}
+
             {!isSet && item.product.promotion && <PromoExplainer product={item.product} />}
 
             {!isSet && (
@@ -166,12 +189,16 @@ export default function ProductSheet({ item, onClose }: { item: SheetItem | null
                 <button
                   type="button"
                   onClick={() => {
-                    cart.add({ uuid: uuid!, name, price, image: images[0] }, qty);
+                    if (missing) {
+                      setWarn(missing.uuid);
+                      return;
+                    }
+                    cart.add({ uuid: uuid!, name, price: unitPrice, image: images[0], options }, qty);
                     onClose();
                   }}
                   className="flex-1 rounded-full bg-green px-4 py-3.5 text-[15.5px] font-black text-white active:scale-[0.99]"
                 >
-                  Savatga · {formatPrice(price * qty)}
+                  {missing ? `«${missing.name}» tanlang` : `Savatga · ${formatPrice(unitPrice * qty)}`}
                 </button>
               </div>
             ) : cart.enabled ? (
